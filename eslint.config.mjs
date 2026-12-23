@@ -13,6 +13,8 @@ export default defineConfig([
   },
   globalIgnores([
     '.next/**',
+    '.open-next/**',
+    '.wrangler/**',
     'node_modules/**',
     'alforsancladding-main/**',
     '.migration-backups/**',
