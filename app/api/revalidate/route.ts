@@ -5,6 +5,14 @@ import { refreshBlogIndex } from '@/lib/content-store'
 
 export const runtime = 'nodejs'
 
+async function purgeEdgePageCache(origin: string, pathname: string) {
+  const cache = (globalThis.caches as CacheStorage & { default?: Cache }).default
+  if (!cache) throw new Error('Cloudflare Cache API is unavailable.')
+
+  const primaryUrl = new URL(pathname, origin)
+  await cache.delete(new Request(primaryUrl))
+}
+
 export async function POST(request: NextRequest) {
   const token = process.env.REVALIDATE_TOKEN
   const suppliedToken = request.headers.get('x-revalidate-token')
@@ -26,6 +34,19 @@ export async function POST(request: NextRequest) {
   revalidatePath(`/blog/${encodeURIComponent(slug)}`)
   revalidatePath('/sitemap.xml')
   revalidatePath('/api/sitemap.xml')
+  try {
+    await Promise.all([
+      purgeEdgePageCache(request.nextUrl.origin, `/blog/${encodeURIComponent(slug)}`),
+      purgeEdgePageCache(request.nextUrl.origin, '/blog'),
+      purgeEdgePageCache(request.nextUrl.origin, '/sitemap.xml'),
+    ])
+  } catch (error) {
+    console.error('Edge page cache purge failed:', error)
+    return NextResponse.json(
+      { error: 'تعذر مسح كاش الصفحات من Cloudflare.' },
+      { status: 500 },
+    )
+  }
   try {
     await refreshBlogIndex()
   } catch (error) {

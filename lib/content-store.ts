@@ -1,36 +1,11 @@
 import 'server-only'
+import { cache } from 'react'
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase-admin/firestore'
 import { blogPosts as legacyBlogPosts } from '@/data/blog'
 import { testimonials as legacyTestimonials } from '@/data/testimonials'
 import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
 import { getAdminDb } from '@/lib/firebase/admin-runtime'
 import { sanitizeArticleHtml } from '@/lib/content-sanitize'
-import { getArticleSlugAliases } from '@/lib/slug'
-
-function findArticleBySlug<T extends { id?: string; slug?: string; title?: string }>(
-  articles: T[],
-  slug: string,
-): T | undefined {
-  let requested: string
-  try {
-    requested = decodeURIComponent(slug).normalize('NFKC').toLowerCase()
-  } catch {
-    requested = slug.normalize('NFKC').toLowerCase()
-  }
-  return articles.find((article) => {
-    const aliases = getArticleSlugAliases(
-      String(article.slug || article.id || ''),
-      String(article.title || ''),
-    )
-    if (aliases.includes(requested)) return true
-    return aliases.some((alias) =>
-      requested.length >= 8 && (
-        alias.includes(requested) ||
-        requested.includes(alias)
-      ),
-    )
-  })
-}
 import {
   getPublicDocument,
   getPublicDocuments,
@@ -347,7 +322,7 @@ export async function refreshBlogIndex(): Promise<ArticleRecord[]> {
   return published
 }
 
-export async function getPublishedArticle(slug: string) {
+const getPublishedArticleForRender = cache(async (slug: string) => {
   if (isNextProductionBuild()) return null
   try {
     const remote = await getPublicDocument<ArticleRecord>('articles', slug)
@@ -364,6 +339,10 @@ export async function getPublishedArticle(slug: string) {
     console.error(`Public Firestore article read failed for "${slug}":`, error)
     throw error
   }
+})
+
+export async function getPublishedArticle(slug: string) {
+  return getPublishedArticleForRender(slug)
 }
 
 export async function getPublishedPages(): Promise<ContentPageRecord[]> {

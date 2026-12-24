@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "main": ".open-next/worker.js",
+  "main": "worker.mjs",
   "name": "alforsancladding",
   "compatibility_date": "2026-12-23",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -21,6 +21,16 @@
     {
       "binding": "WORKER_SELF_REFERENCE",
       "service": "alforsancladding"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "NEXT_INC_CACHE_KV",
+      "id": "a544c79bd2004fdea615f41819ce4861"
+    },
+    {
+      "binding": "NEXT_TAG_CACHE_KV",
+      "id": "1939fd3d45e04c8e91b254b9327f9904"
     }
   ]
 }

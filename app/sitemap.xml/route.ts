@@ -40,7 +40,10 @@ export async function GET(request: Request) {
     const sitemap = await getCachedSitemap(request.url)
     return new Response(sitemap || buildSitemapXml([], []), {
       status: 200,
-      headers: sitemapHeaders(),
+      headers: {
+        ...sitemapHeaders(),
+        ...(sitemap ? {} : { 'X-Edge-Cacheable': 'false' }),
+      },
     })
   }
 }
