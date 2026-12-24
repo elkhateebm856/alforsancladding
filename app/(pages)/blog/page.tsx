@@ -11,6 +11,7 @@ import { RelativePublicationTime } from '@/components/common/RelativePublication
 import { getPublishedArticles } from '@/lib/content-store'
 import { SITE_NAME } from '@/lib/constants'
 
+export const dynamic = 'force-dynamic'
 export const revalidate = 3600
 
 export const metadata: Metadata = {

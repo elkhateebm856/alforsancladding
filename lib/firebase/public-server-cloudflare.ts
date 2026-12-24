@@ -2,6 +2,30 @@ import 'server-only'
 import { createSign } from 'node:crypto'
 
 let cachedAccessToken: { value: string; expiresAt: number } | null = null
+const BLOG_INDEX_CACHE_KEY = new Request(
+  'https://www.alforsancladding.com/__runtime-cache/meta/blog-index',
+)
+
+function edgeCache() {
+  return (globalThis.caches as CacheStorage & { default?: Cache }).default
+}
+
+async function readCachedBlogIndex<T>() {
+  const cache = edgeCache()
+  const response = cache ? await cache.match(BLOG_INDEX_CACHE_KEY) : null
+  return response ? await response.json() as T : null
+}
+
+async function writeCachedBlogIndex(data: Record<string, unknown>) {
+  const cache = edgeCache()
+  if (!cache) return
+  await cache.put(
+    BLOG_INDEX_CACHE_KEY,
+    new Response(JSON.stringify(data), {
+      headers: { 'Cache-Control': 'public, max-age=3600' },
+    }),
+  )
+}
 
 function base64Url(value: string | Buffer) {
   return Buffer.from(value).toString('base64url')
@@ -102,8 +126,10 @@ function decodeDocument(document: {
 
 export function isPublicFirebaseConfigured() {
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'alforsancladding'
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY
-  const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
+    'AIzaSyAhfXbvUByzlmOpxWV8GypyXHKLGNjmWH4'
+  const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
+    '1:872588360363:web:ab1498c51b66dd527b95ee'
   return Boolean(projectId === 'alforsancladding' && apiKey && appId)
 }
 
@@ -112,9 +138,11 @@ async function getCloudflareDocuments(
   status?: string,
   maxResults = 100,
   fields: string[] = [],
+  offset = 0,
 ): Promise<Record<string, unknown>[]> {
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'alforsancladding'
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
+    'AIzaSyAhfXbvUByzlmOpxWV8GypyXHKLGNjmWH4'
   const headers = await getFirestoreRequestHeaders()
   const hasStatus = status !== undefined
   const url = hasStatus
@@ -130,7 +158,7 @@ async function getCloudflareDocuments(
             structuredQuery: {
               from: [{ collectionId: collectionName }],
               ...(fields.length > 0
-                ? { projection: { fields: fields.map((fieldPath) => ({ fieldPath })) } }
+                ? { select: { fields: fields.map((fieldPath) => ({ fieldPath })) } }
                 : {}),
               where: {
                 fieldFilter: {
@@ -140,6 +168,7 @@ async function getCloudflareDocuments(
                 },
               },
               limit: maxResults,
+              ...(offset > 0 ? { offset } : {}),
             },
           }),
         }
@@ -163,19 +192,41 @@ async function getCloudflareDocuments(
 export async function getPublicDocuments<T>(
   collectionName: string,
   status: string,
-  maxResults = 100,
+  maxResults = Number.MAX_SAFE_INTEGER,
   fields: string[] = [],
 ) {
-  return await getCloudflareDocuments(collectionName, status, maxResults, fields) as T[]
+  const batchSize = 100
+  const records: Record<string, unknown>[] = []
+  for (let offset = 0; offset < maxResults; offset += batchSize) {
+    const batch = await getCloudflareDocuments(
+      collectionName,
+      status,
+      Math.min(batchSize, maxResults - offset),
+      fields,
+      offset,
+    )
+    records.push(...batch)
+    if (batch.length < Math.min(batchSize, maxResults - offset)) break
+  }
+  return records as T[]
 }
 
 export async function getPublicDocumentsAny<T>(collectionName: string) {
   return await getCloudflareDocuments(collectionName) as T[]
 }
 
-export async function getPublicDocument<T>(collectionName: string, id: string) {
+export async function getPublicDocument<T>(
+  collectionName: string,
+  id: string,
+  preferFresh = false,
+) {
+  if (!preferFresh && collectionName === 'meta' && id === 'blog-index') {
+    const cached = await readCachedBlogIndex<T>()
+    if (cached) return cached
+  }
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'alforsancladding'
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
+    'AIzaSyAhfXbvUByzlmOpxWV8GypyXHKLGNjmWH4'
   const headers = await getFirestoreRequestHeaders()
   const response = await fetch(
     `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${collectionName}/${encodeURIComponent(id)}${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`,
@@ -183,8 +234,65 @@ export async function getPublicDocument<T>(collectionName: string, id: string) {
   )
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`Firestore REST read failed (${response.status})`)
-  return decodeDocument(await response.json() as {
+  const document = decodeDocument(await response.json() as {
     name: string
     fields?: Record<string, Record<string, unknown>>
   }) as T
+  if (collectionName === 'meta' && id === 'blog-index') {
+    await writeCachedBlogIndex(document as Record<string, unknown>)
+  }
+  return document
+}
+
+function encodeFirestoreValue(value: unknown): Record<string, unknown> {
+  if (value === null) return { nullValue: null }
+  if (typeof value === 'boolean') return { booleanValue: value }
+  if (typeof value === 'number') return Number.isInteger(value)
+    ? { integerValue: String(value) }
+    : { doubleValue: value }
+  if (typeof value === 'string') return { stringValue: value }
+  if (Array.isArray(value)) {
+    return { arrayValue: { values: value.map((item) => encodeFirestoreValue(item)) } }
+  }
+  if (typeof value === 'object') {
+    return {
+      mapValue: {
+        fields: Object.fromEntries(
+          Object.entries(value as Record<string, unknown>)
+            .filter(([, item]) => item !== undefined)
+            .map(([key, item]) => [key, encodeFirestoreValue(item)]),
+        ),
+      },
+    }
+  }
+  return { stringValue: String(value) }
+}
+
+export async function setPublicDocument(collectionName: string, id: string, data: Record<string, unknown>) {
+  if (collectionName === 'meta' && id === 'blog-index') {
+    await writeCachedBlogIndex({ id, ...data })
+  }
+  const headers = await getFirestoreRequestHeaders()
+  if (!headers) return false
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'alforsancladding'
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
+    'AIzaSyAhfXbvUByzlmOpxWV8GypyXHKLGNjmWH4'
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${collectionName}/${encodeURIComponent(id)}${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({
+        fields: Object.fromEntries(
+          Object.entries(data)
+            .filter(([, value]) => value !== undefined)
+            .map(([key, value]) => [key, encodeFirestoreValue(value)]),
+        ),
+      }),
+    },
+  )
+  if (!response.ok) {
+    throw new Error(`Firestore REST write failed (${response.status})`)
+  }
+  return true
 }

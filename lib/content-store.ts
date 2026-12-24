@@ -36,6 +36,7 @@ import {
   getPublicDocuments,
   getPublicDocumentsAny,
   isPublicFirebaseConfigured,
+  setPublicDocument,
 } from '@/lib/firebase/public-server'
 
 export type ArticleStatus = 'draft' | 'published' | 'deleted'
@@ -132,6 +133,7 @@ function legacyArticles(): ArticleRecord[] {
 }
 
 let publishedArticlesFallback: ArticleRecord[] | null = null
+let sitemapArticlesFallback: ArticleRecord[] | null = null
 const BLOG_INDEX_FIELDS = [
   'slug',
   'title',
@@ -201,6 +203,10 @@ async function loadPublishedArticles(): Promise<ArticleRecord[]> {
   }
 
   if (!isPublicFirebaseConfigured()) {
+    if (process.env.NEXT_DEPLOY_TARGET === 'cloudflare') {
+      console.error('Cloudflare Firebase variables are missing; legacy blog fallback is disabled.')
+      throw new Error('Firebase public configuration is unavailable.')
+    }
     const legacy = legacyArticles()
       .filter((article) => article.status === 'published')
       .sort((first, second) => second.date.localeCompare(first.date))
@@ -224,13 +230,26 @@ async function loadPublishedArticles(): Promise<ArticleRecord[]> {
   const remote = await getPublicDocuments<ArticleRecord>(
     'articles',
     'published',
-    100,
+    Number.MAX_SAFE_INTEGER,
     [...BLOG_INDEX_FIELDS],
   )
   if (process.env.NEXT_DEPLOY_TARGET === 'cloudflare') {
     const articles = remote
       .filter((article) => article.status === 'published')
       .sort((first, second) => String(second.date || '').localeCompare(String(first.date || '')))
+    try {
+      const saved = await setPublicDocument('meta', 'blog-index', {
+        articles,
+        updatedAt: new Date().toISOString(),
+      })
+      if (!saved) {
+        console.error(
+          'Blog index was built in memory but not persisted: configure FIREBASE_SERVICE_ACCOUNT_JSON for the Worker.',
+        )
+      }
+    } catch (error) {
+      console.error('Blog index auto-build failed:', error)
+    }
     publishedArticlesFallback = articles
     return articles
   }
@@ -258,6 +277,11 @@ export async function getPublishedArticles(): Promise<ArticleRecord[]> {
   try {
     return await loadPublishedArticles()
   } catch (error) {
+    if (process.env.NEXT_DEPLOY_TARGET === 'cloudflare') {
+      console.error('Cloudflare published article read failed:', error)
+      if (publishedArticlesFallback) return publishedArticlesFallback
+      throw error
+    }
     console.error('Public Firestore article read failed; using local source:', error)
     return (publishedArticlesFallback || legacyArticles())
       .filter((article) => article.status === 'published')
@@ -266,7 +290,61 @@ export async function getPublishedArticles(): Promise<ArticleRecord[]> {
 }
 
 export async function getPublishedArticlesForSitemap(): Promise<ArticleRecord[]> {
-  return loadPublishedArticles()
+  try {
+    const articles = await loadPublishedArticles()
+    sitemapArticlesFallback = articles
+    return articles
+  } catch (error) {
+    if (sitemapArticlesFallback) return sitemapArticlesFallback
+    if (process.env.NEXT_DEPLOY_TARGET === 'cloudflare') {
+      if (publishedArticlesFallback) {
+        sitemapArticlesFallback = publishedArticlesFallback
+        return publishedArticlesFallback
+      }
+      throw error
+    }
+    return legacyArticles()
+      .filter((article) => article.status === 'published')
+      .sort((first, second) => second.date.localeCompare(first.date))
+  }
+}
+
+export async function refreshBlogIndex(): Promise<ArticleRecord[]> {
+  const existingIndex = await getPublicDocument<{
+    articles?: ArticleRecord[]
+  }>('meta', 'blog-index', true)
+  if (existingIndex?.articles) {
+    const articles = existingIndex.articles
+      .filter((article) => article.status === 'published')
+      .sort((first, second) => String(second.date || '').localeCompare(String(first.date || '')))
+    await setPublicDocument('meta', 'blog-index', {
+      articles,
+      updatedAt: new Date().toISOString(),
+    })
+    publishedArticlesFallback = articles
+    sitemapArticlesFallback = articles
+    return articles
+  }
+
+  const articles = await getPublicDocuments<ArticleRecord>(
+    'articles',
+    'published',
+    Number.MAX_SAFE_INTEGER,
+    [...BLOG_INDEX_FIELDS],
+  )
+  const published = articles
+    .filter((article) => article.status === 'published')
+    .sort((first, second) => String(second.date || '').localeCompare(String(first.date || '')))
+  const saved = await setPublicDocument('meta', 'blog-index', {
+    articles: published,
+    updatedAt: new Date().toISOString(),
+  })
+  if (!saved) {
+    throw new Error('Cannot persist meta/blog-index without Firebase service-account credentials.')
+  }
+  publishedArticlesFallback = published
+  sitemapArticlesFallback = published
+  return published
 }
 
 export async function getPublishedArticle(slug: string) {

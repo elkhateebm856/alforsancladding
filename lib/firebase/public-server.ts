@@ -8,6 +8,7 @@ import {
   getFirestore,
   limit,
   query,
+  setDoc,
   where,
 } from 'firebase/firestore'
 
@@ -68,7 +69,11 @@ export async function getPublicDocumentsAny<T>(collectionName: string) {
   return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as T)
 }
 
-export async function getPublicDocument<T>(collectionName: string, id: string) {
+export async function getPublicDocument<T>(
+  collectionName: string,
+  id: string,
+  _preferFresh = false,
+) {
   const db = publicDb()
   if (!db) return null
 
@@ -76,4 +81,15 @@ export async function getPublicDocument<T>(collectionName: string, id: string) {
   return snapshot.exists()
     ? ({ id: snapshot.id, ...snapshot.data() } as T)
     : null
+}
+
+export async function setPublicDocument(
+  collectionName: string,
+  id: string,
+  data: Record<string, unknown>,
+) {
+  const db = publicDb()
+  if (!db) return false
+  await setDoc(doc(db, collectionName, id), data)
+  return true
 }

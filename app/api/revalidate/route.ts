@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
+import { refreshBlogIndex } from '@/lib/content-store'
 
 export const runtime = 'nodejs'
 
@@ -25,6 +26,15 @@ export async function POST(request: NextRequest) {
   revalidatePath(`/blog/${encodeURIComponent(slug)}`)
   revalidatePath('/sitemap.xml')
   revalidatePath('/api/sitemap.xml')
+  try {
+    await refreshBlogIndex()
+  } catch (error) {
+    console.error('Blog index refresh failed:', error)
+    return NextResponse.json(
+      { error: 'تعذر تحديث فهرس المقالات. تحقق من صلاحيات Firebase Admin في بيئة Worker.' },
+      { status: 500 },
+    )
+  }
 
   return NextResponse.json({ ok: true, slug })
 }
