@@ -35,7 +35,7 @@ const nextConfig = {
         ],
       },
       {
-        source: '/blog/:path*',
+        source: '/blog/:slug',
         headers: [
           { key: 'Cache-Control', value: 'public, s-maxage=86400, stale-while-revalidate=604800' },
         ],
