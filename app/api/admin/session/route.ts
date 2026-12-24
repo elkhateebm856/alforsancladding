@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { adminAuth } from '@/lib/firebase/auth-server'
 import { ADMIN_SESSION_COOKIE, isAdminEmail } from '@/lib/firebase/admin-auth'
-import { isFirebaseAdminConfigured } from '@/lib/firebase/admin'
+import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
 
 const SESSION_MAX_AGE_MS = 5 * 24 * 60 * 60 * 1000
 
@@ -19,7 +18,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const decodedToken = await adminAuth().verifyIdToken(body.idToken, true)
+    const { adminAuth } = await import('@/lib/firebase/auth-server')
+    const auth = adminAuth()
+    const decodedToken = await auth.verifyIdToken(body.idToken, true)
     if (decodedToken.email_verified !== true) {
       return NextResponse.json(
         { error: 'تحقق من عنوان البريد الإلكتروني قبل دخول لوحة الإدارة.' },
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const sessionCookie = await adminAuth().createSessionCookie(body.idToken, {
+    const sessionCookie = await auth.createSessionCookie(body.idToken, {
       expiresIn: SESSION_MAX_AGE_MS,
     })
     const response = NextResponse.json({ ok: true })

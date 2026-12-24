@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { FieldValue } from 'firebase-admin/firestore'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
-import { adminDb, isFirebaseAdminConfigured } from '@/lib/firebase/admin'
+import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
+import { getAdminDb, getAdminFieldValue } from '@/lib/firebase/admin-runtime'
 import { getAdminArticles, sanitizeArticleContent } from '@/lib/content-store'
 import { isValidArticleSlug } from '@/lib/slug'
 
@@ -83,7 +83,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'حالة المقال غير صالحة.' }, { status: 400 })
     }
 
-    const docRef = adminDb().collection('articles').doc(slug)
+    const [db, FieldValue] = await Promise.all([getAdminDb(), getAdminFieldValue()])
+    const docRef = db.collection('articles').doc(slug)
     const existing = await docRef.get()
     const slugAlreadyUsed =
       existing.exists ||

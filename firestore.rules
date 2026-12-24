@@ -49,6 +49,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    match /meta/{id} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
     match /mediaAssets/{mediaId} {
       allow get: if true;
       allow list: if isAdmin();

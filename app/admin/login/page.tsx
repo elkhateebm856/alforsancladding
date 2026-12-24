@@ -5,7 +5,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
 } from 'firebase/auth'
-import { getFirebaseAuth } from '@/lib/firebase/client'
+import { getFirebaseAuth } from '@/lib/firebase/client-auth'
 import { ADMIN_FIREBASE_EMAIL, ADMIN_FIREBASE_UID } from '@/lib/constants'
 
 const loginCooldownStorageKey = 'admin-login-cooldown-until'

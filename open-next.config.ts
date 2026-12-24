@@ -1,7 +1,15 @@
 import { defineCloudflareConfig } from '@opennextjs/cloudflare'
 
-export default defineCloudflareConfig({
+const config = defineCloudflareConfig({
   incrementalCache: 'dummy',
   tagCache: 'dummy',
   queue: 'dummy',
 })
+
+export default {
+  ...config,
+  cloudflare: {
+    ...config.cloudflare,
+    useWorkerdCondition: false,
+  },
+}

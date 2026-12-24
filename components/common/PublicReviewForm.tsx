@@ -3,8 +3,6 @@
 import { FormEvent, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { Star } from 'lucide-react'
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore'
-import { getFirebaseDb } from '@/lib/firebase/client'
 
 function reviewErrorMessage(error: unknown) {
   const code =
@@ -44,6 +42,11 @@ export function PublicReviewForm() {
         throw new Error('أدخل اسمًا من حرفين إلى 80 حرفًا ونصًا من 10 إلى 1200 حرف.')
       }
 
+      const [{ addDoc, collection, serverTimestamp }, { getFirebaseDb }] =
+        await Promise.all([
+          import('firebase/firestore'),
+          import('@/lib/firebase/client'),
+        ])
       await addDoc(collection(getFirebaseDb(), 'testimonials'), {
         name,
         rating,

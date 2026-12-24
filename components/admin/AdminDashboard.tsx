@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDocs, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
 import { signOut } from 'firebase/auth'
 import { getFirebaseAuth, getFirebaseDb } from '@/lib/firebase/client'
 import { ArrowLeft, Check, FileText, LogOut, Plus, Search, Star, X } from 'lucide-react'
@@ -83,6 +83,16 @@ export function AdminDashboard({
           records.set(item.id, { ...records.get(item.id), ...record, id: item.id, slug: record.slug || item.id, source: 'firestore' })
         }
         const allArticles = [...records.values()].filter((article) => article.status !== 'deleted')
+        const indexRef = doc(getFirebaseDb(), 'meta', 'blog-index')
+        const indexSnapshot = await getDoc(indexRef)
+        if (!indexSnapshot.exists()) {
+          await setDoc(indexRef, {
+            articles: allArticles
+              .filter((article) => article.status === 'published')
+              .map((article) => ({ ...article })),
+            updatedAt: serverTimestamp(),
+          })
+        }
         const filtered = allArticles.filter((article) => {
           const matchesSearch = !search || [article.title, article.slug, article.excerpt]
             .some((value) => String(value || '').toLowerCase().includes(search.toLowerCase()))
@@ -161,6 +171,25 @@ export function AdminDashboard({
         kind: 'article', id: article.slug, status: nextStatus, updatedAt: serverTimestamp(),
       })
       await batch.commit()
+      const indexRef = doc(getFirebaseDb(), 'meta', 'blog-index')
+      const indexSnapshot = await getDoc(indexRef)
+      const articles = (indexSnapshot.data()?.articles as Article[] | undefined) || []
+      await setDoc(indexRef, {
+        articles: articles.map((item) =>
+          item.slug === article.slug ? { ...item, status: nextStatus } : item,
+        ),
+        updatedAt: serverTimestamp(),
+      }, { merge: true })
+      try {
+        await fetch('/api/revalidate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ slug: article.slug }),
+        })
+      } catch (revalidateError) {
+        console.error('Article revalidation failed:', revalidateError)
+      }
       await loadData()
     } catch (updateError) {
       setError(updateError instanceof Error ? updateError.message : 'تعذر تحديث حالة المقال.')
@@ -178,6 +207,23 @@ export function AdminDashboard({
         kind: 'article', id: article.slug, status: 'deleted', updatedAt: serverTimestamp(),
       })
       await batch.commit()
+      const indexRef = doc(getFirebaseDb(), 'meta', 'blog-index')
+      const indexSnapshot = await getDoc(indexRef)
+      const articles = (indexSnapshot.data()?.articles as Article[] | undefined) || []
+      await setDoc(indexRef, {
+        articles: articles.filter((item) => item.slug !== article.slug),
+        updatedAt: serverTimestamp(),
+      }, { merge: true })
+      try {
+        await fetch('/api/revalidate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ slug: article.slug }),
+        })
+      } catch (revalidateError) {
+        console.error('Article revalidation failed:', revalidateError)
+      }
       await loadData()
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : 'تعذر حذف المقال.')

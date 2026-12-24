@@ -1,7 +1,7 @@
 import { buildSitemapXml } from '@/lib/sitemap'
 import { getPublishedArticlesForSitemap, getPublishedPages } from '@/lib/content-store'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 86400
 
 export async function GET() {
   try {
@@ -13,14 +13,14 @@ export async function GET() {
       status: 200,
       headers: {
         'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'no-store, max-age=0',
+        'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
       },
     })
   } catch (error) {
     console.error('Sitemap generation failed:', error)
     return new Response('Sitemap temporarily unavailable.', {
       status: 503,
-      headers: { 'Cache-Control': 'no-store, max-age=0' },
+      headers: { 'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800' },
     })
   }
 }

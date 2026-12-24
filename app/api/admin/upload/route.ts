@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
-import { adminStorage, isFirebaseAdminConfigured } from '@/lib/firebase/admin'
+import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
+import { getAdminStorage } from '@/lib/firebase/admin-runtime'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -51,7 +52,8 @@ export async function POST(request: NextRequest) {
     const extension = file.type.split('/')[1].replace('jpeg', 'jpg')
     const storagePath = `admin-uploads/${Date.now()}-${randomUUID()}.${extension}`
     const token = randomUUID()
-    const bucket = adminStorage().bucket(bucketName)
+    const storage = await getAdminStorage()
+    const bucket = storage.bucket(bucketName)
     await bucket.file(storagePath).save(Buffer.from(await file.arrayBuffer()), {
       resumable: false,
       metadata: {

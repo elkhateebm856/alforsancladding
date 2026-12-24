@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { doc, getDoc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
 import { ArrowRight, ImagePlus, Save } from 'lucide-react'
 import { getFirebaseDb } from '@/lib/firebase/client'
 import { uploadFirestoreImage } from '@/lib/firebase/firestore-media'
@@ -302,6 +302,38 @@ export function ArticleEditor({
         })
       }
       await batch.commit()
+      const indexRef = doc(db, 'meta', 'blog-index')
+      const indexSnapshot = await getDoc(indexRef)
+      const oldArticles = Array.isArray(indexSnapshot.data()?.articles)
+        ? (indexSnapshot.data()?.articles as Array<Record<string, unknown>>)
+        : []
+      const summary = {
+        id: payload.slug,
+        slug: payload.slug,
+        title: payload.title,
+        excerpt: payload.excerpt,
+        image: payload.image,
+        imageAlt: payload.imageAlt,
+        date: payload.date,
+        publishedAt: payload.status === 'published' ? new Date().toISOString() : null,
+        author: payload.author,
+        category: payload.category,
+        status: payload.status,
+      }
+      const filtered = oldArticles.filter((item) =>
+        item.slug !== payload.slug && (!slug || item.slug !== slug),
+      )
+      await setDoc(indexRef, { articles: [summary, ...filtered], updatedAt: serverTimestamp() }, { merge: true })
+      try {
+        await fetch('/api/revalidate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ slug: payload.slug }),
+        })
+      } catch (revalidateError) {
+        console.error('Article revalidation failed:', revalidateError)
+      }
       setSaved(true)
       if (!slug || payload.slug !== slug) {
         router.replace(`/admin/articles/${encodeURIComponent(payload.slug)}`)

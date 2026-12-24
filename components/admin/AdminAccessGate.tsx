@@ -2,7 +2,7 @@
 
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { getFirebaseAuth } from '@/lib/firebase/client'
+import { getFirebaseAuth } from '@/lib/firebase/client-auth'
 import { ADMIN_FIREBASE_EMAIL, ADMIN_FIREBASE_UID } from '@/lib/constants'
 
 export function AdminAccessGate({ children }: { children: ReactNode }) {

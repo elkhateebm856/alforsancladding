@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { FieldValue } from 'firebase-admin/firestore'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
-import { adminDb, isFirebaseAdminConfigured } from '@/lib/firebase/admin'
+import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
+import { getAdminDb, getAdminFieldValue } from '@/lib/firebase/admin-runtime'
 import { getAdminTestimonials } from '@/lib/content-store'
 
 export const runtime = 'nodejs'
@@ -51,7 +51,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const docRef = adminDb().collection('testimonials').doc()
+    const [db, FieldValue] = await Promise.all([getAdminDb(), getAdminFieldValue()])
+    const docRef = db.collection('testimonials').doc()
     const record = {
       id: docRef.id,
       name,

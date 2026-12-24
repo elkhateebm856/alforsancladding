@@ -1,6 +1,5 @@
 import 'server-only'
 import { cookies } from 'next/headers'
-import { adminAuth } from '@/lib/firebase/auth-server'
 
 export const ADMIN_SESSION_COOKIE = 'alforsan-admin-session'
 
@@ -20,6 +19,7 @@ export async function getAdminSession() {
   if (!sessionCookie) return null
 
   try {
+    const { adminAuth } = await import('@/lib/firebase/auth-server')
     const claims = await adminAuth().verifySessionCookie(sessionCookie, true)
     if (claims.email_verified !== true || !isAdminEmail(claims.email)) return null
     return claims

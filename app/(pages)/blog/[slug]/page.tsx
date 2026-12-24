@@ -1,7 +1,7 @@
 import { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { ChevronLeft, Calendar, User } from 'lucide-react'
 import { Header } from '@/components/layout/Header'
 import { Footer } from '@/components/layout/Footer'
@@ -15,13 +15,17 @@ import {
   getPublishedArticles,
   sanitizeArticleContent,
 } from '@/lib/content-store'
-import { slugifyArabicTitle } from '@/lib/slug'
 
 interface BlogPageProps {
   params: Promise<{ slug: string }>
 }
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 86400
+export const dynamicParams = true
+
+export function generateStaticParams() {
+  return []
+}
 
 export async function generateMetadata(
   { params }: BlogPageProps
@@ -32,10 +36,14 @@ export async function generateMetadata(
   if (!post) {
     return {
       title: 'مقالة غير موجودة',
+      robots: {
+        index: false,
+        follow: false,
+      },
     }
   }
 
-  const canonicalSlug = slugifyArabicTitle(post.title) || post.slug
+  const canonicalSlug = post.slug
   const canonicalUrl = `https://www.alforsancladding.com/blog/${canonicalSlug}`
   const imageUrl = new URL(
     post.image,
@@ -78,25 +86,11 @@ export default async function BlogPostPage({ params }: BlogPageProps) {
   const post = await getPublishedArticle(slug)
 
   if (!post) {
-    return (
-      <>
-        <Header />
-        <div className="flex min-h-[65vh] items-center justify-center bg-[#f7f5ef] px-4">
-          <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-xl">
-            <h1 className="mb-4 text-3xl font-bold text-slate-900">مقالة غير موجودة</h1>
-            <Link href="/blog" className="font-bold text-[#8f7016] hover:underline">
-              تصفح المدونة
-            </Link>
-          </div>
-        </div>
-        <Footer />
-      </>
-    )
+    notFound()
   }
 
-  const canonicalSlug = slugifyArabicTitle(post.title) || post.slug
-  if (decodeURIComponent(slug) !== canonicalSlug) {
-    redirect(`/blog/${encodeURIComponent(canonicalSlug)}`)
+  if (decodeURIComponent(slug) !== post.slug) {
+    redirect(`/blog/${encodeURIComponent(post.slug)}`)
   }
 
   const relatedPosts = (await getPublishedArticles())

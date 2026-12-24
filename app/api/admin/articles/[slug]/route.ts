@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { FieldValue } from 'firebase-admin/firestore'
 import { revalidatePath } from 'next/cache'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
-import { adminDb, isFirebaseAdminConfigured } from '@/lib/firebase/admin'
+import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
+import { getAdminDb, getAdminFieldValue } from '@/lib/firebase/admin-runtime'
 import { getAdminArticles, sanitizeArticleContent } from '@/lib/content-store'
 import { isValidArticleSlug } from '@/lib/slug'
 
@@ -61,7 +61,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: 'بيانات المقال غير مكتملة.' }, { status: 400 })
     }
 
-    const docRef = adminDb().collection('articles').doc(slug)
+    const [db, FieldValue] = await Promise.all([getAdminDb(), getAdminFieldValue()])
+    const docRef = db.collection('articles').doc(slug)
     const existing = await docRef.get()
     const legacy = (await getAdminArticles()).find((item) => item.slug === slug)
     if (!existing.exists && !legacy) {
@@ -112,7 +113,8 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
 
   try {
     const { slug } = await context.params
-    const docRef = adminDb().collection('articles').doc(slug)
+    const [db, FieldValue] = await Promise.all([getAdminDb(), getAdminFieldValue()])
+    const docRef = db.collection('articles').doc(slug)
     const existing = await docRef.get()
     const legacy = (await getAdminArticles()).find((item) => item.slug === slug)
     if (!existing.exists && !legacy) {
@@ -155,7 +157,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: 'حالة المقال غير صالحة.' }, { status: 400 })
     }
 
-    const docRef = adminDb().collection('articles').doc(slug)
+    const [db, FieldValue] = await Promise.all([getAdminDb(), getAdminFieldValue()])
+    const docRef = db.collection('articles').doc(slug)
     const existing = await docRef.get()
     const legacy = (await getAdminArticles()).find((item) => item.slug === slug)
     if (!existing.exists && !legacy) {

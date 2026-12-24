@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { FieldValue } from 'firebase-admin/firestore'
 import { revalidatePath } from 'next/cache'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
-import { adminDb, isFirebaseAdminConfigured } from '@/lib/firebase/admin'
+import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
+import { getAdminDb, getAdminFieldValue } from '@/lib/firebase/admin-runtime'
 import { getAdminTestimonials } from '@/lib/content-store'
 
 export const runtime = 'nodejs'
@@ -24,7 +24,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params
     const body = (await request.json()) as Record<string, unknown>
-    const docRef = adminDb().collection('testimonials').doc(id)
+    const [db, FieldValue] = await Promise.all([getAdminDb(), getAdminFieldValue()])
+    const docRef = db.collection('testimonials').doc(id)
     const existing = await docRef.get()
     const legacy = (await getAdminTestimonials()).find((item) => item.id === id)
     if (!existing.exists && !legacy) {
@@ -80,7 +81,8 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
 
   try {
     const { id } = await context.params
-    const docRef = adminDb().collection('testimonials').doc(id)
+    const [db, FieldValue] = await Promise.all([getAdminDb(), getAdminFieldValue()])
+    const docRef = db.collection('testimonials').doc(id)
     const existing = await docRef.get()
     const legacy = (await getAdminTestimonials()).find((item) => item.id === id)
     if (!existing.exists && !legacy) {

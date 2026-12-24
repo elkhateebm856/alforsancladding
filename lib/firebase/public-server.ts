@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  limit,
   query,
   where,
 } from 'firebase/firestore'
@@ -18,17 +19,15 @@ export function isPublicFirebaseConfigured() {
 }
 
 function publicDb() {
-  if (!isPublicFirebaseConfigured()) {
-    return null
-  }
+  if (!isPublicFirebaseConfigured()) return null
 
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'alforsancladding'
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY as string
   const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID as string
   const name = 'alforsan-public-server'
-  const existing = getApps().find((app) => app.name === name)
+  const existingApp = getApps().find((app) => app.name === name)
   const app =
-    existing ||
+    existingApp ||
     initializeApp(
       {
         apiKey,
@@ -42,12 +41,21 @@ function publicDb() {
   return getFirestore(app)
 }
 
-export async function getPublicDocuments<T>(collectionName: string, status: string) {
+export async function getPublicDocuments<T>(
+  collectionName: string,
+  status: string,
+  maxResults = 100,
+  _fields: string[] = [],
+) {
   const db = publicDb()
   if (!db) return [] as T[]
 
   const snapshot = await getDocs(
-    query(collection(db, collectionName), where('status', '==', status)),
+    query(
+      collection(db, collectionName),
+      where('status', '==', status),
+      limit(maxResults),
+    ),
   )
   return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as T)
 }

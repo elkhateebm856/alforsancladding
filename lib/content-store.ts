@@ -2,7 +2,8 @@ import 'server-only'
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase-admin/firestore'
 import { blogPosts as legacyBlogPosts } from '@/data/blog'
 import { testimonials as legacyTestimonials } from '@/data/testimonials'
-import { adminDb, isFirebaseAdminConfigured } from '@/lib/firebase/admin'
+import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
+import { getAdminDb } from '@/lib/firebase/admin-runtime'
 import { sanitizeArticleHtml } from '@/lib/content-sanitize'
 import { getArticleSlugAliases } from '@/lib/slug'
 
@@ -130,11 +131,31 @@ function legacyArticles(): ArticleRecord[] {
   }))
 }
 
+let publishedArticlesFallback: ArticleRecord[] | null = null
+const BLOG_INDEX_FIELDS = [
+  'slug',
+  'title',
+  'excerpt',
+  'image',
+  'imageAlt',
+  'date',
+  'publishedAt',
+  'author',
+  'authorAccentClass',
+  'category',
+  'status',
+] as const
+
+function isNextProductionBuild() {
+  return process.env.NEXT_PHASE === 'phase-production-build'
+}
+
 export async function getAdminArticles(): Promise<ArticleRecord[]> {
   const legacy = legacyArticles()
   if (!isFirebaseAdminConfigured()) return legacy
 
-  const snapshot = await adminDb().collection('articles').get()
+  const db = await getAdminDb()
+  const snapshot = await db.collection('articles').get()
   const legacyBySlug = new Map(legacy.map((article) => [article.slug, article]))
   const firestoreArticles: ArticleRecord[] = snapshot.docs.map((doc) => {
     const record = toPlainRecord<ArticleRecord>(doc)
@@ -171,22 +192,48 @@ export async function getAdminArticles(): Promise<ArticleRecord[]> {
 }
 
 async function loadPublishedArticles(): Promise<ArticleRecord[]> {
-  if (isFirebaseAdminConfigured()) {
-    return (await getAdminArticles())
+  if (isNextProductionBuild()) {
+    const legacy = legacyArticles()
       .filter((article) => article.status === 'published')
       .sort((first, second) => second.date.localeCompare(first.date))
+    publishedArticlesFallback = legacy
+    return legacy
   }
 
   if (!isPublicFirebaseConfigured()) {
-    return legacyArticles()
+    const legacy = legacyArticles()
       .filter((article) => article.status === 'published')
       .sort((first, second) => second.date.localeCompare(first.date))
+    publishedArticlesFallback = legacy
+    return legacy
   }
 
-  const [remote, states] = await Promise.all([
-    getPublicDocuments<ArticleRecord>('articles', 'published'),
-    getPublicDocumentsAny<{ id: string; kind: string; status: string }>('contentVisibility'),
-  ])
+  try {
+    const index = await getPublicDocument<{ articles?: ArticleRecord[] }>('meta', 'blog-index')
+    if (index?.articles) {
+      const articles = index.articles
+        .filter((article) => article.status === 'published')
+        .sort((first, second) => String(second.date || '').localeCompare(String(first.date || '')))
+      publishedArticlesFallback = articles
+      return articles
+    }
+  } catch (error) {
+    console.error('Blog index read failed:', error)
+  }
+
+  const remote = await getPublicDocuments<ArticleRecord>(
+    'articles',
+    'published',
+    100,
+    [...BLOG_INDEX_FIELDS],
+  )
+  if (process.env.NEXT_DEPLOY_TARGET === 'cloudflare') {
+    const articles = remote
+      .filter((article) => article.status === 'published')
+      .sort((first, second) => String(second.date || '').localeCompare(String(first.date || '')))
+    publishedArticlesFallback = articles
+    return articles
+  }
   const legacyBySlug = new Map(legacyArticles().map((article) => [article.slug, article]))
   const merged = remote.map((article) => ({
     ...legacyBySlug.get(article.slug || article.id),
@@ -194,19 +241,17 @@ async function loadPublishedArticles(): Promise<ArticleRecord[]> {
     source: 'firestore' as const,
   }))
   const remoteSlugs = new Set(merged.map((article) => article.slug))
-  const visibility = new Map(
-    states.filter((state) => state.kind === 'article').map((state) => [state.id, state.status]),
-  )
   const articles = [
     ...merged,
     ...legacyArticles().filter((article) =>
-      !remoteSlugs.has(article.slug) &&
-      (!visibility.has(article.slug) || visibility.get(article.slug) === 'published'),
+      !remoteSlugs.has(article.slug),
     ),
   ]
-  return articles
+  const result = articles
     .filter((article) => article.status === 'published')
     .sort((first, second) => second.date.localeCompare(first.date))
+  publishedArticlesFallback = result
+  return result
 }
 
 export async function getPublishedArticles(): Promise<ArticleRecord[]> {
@@ -214,7 +259,7 @@ export async function getPublishedArticles(): Promise<ArticleRecord[]> {
     return await loadPublishedArticles()
   } catch (error) {
     console.error('Public Firestore article read failed; using local source:', error)
-    return legacyArticles()
+    return (publishedArticlesFallback || legacyArticles())
       .filter((article) => article.status === 'published')
       .sort((first, second) => second.date.localeCompare(first.date))
   }
@@ -225,49 +270,32 @@ export async function getPublishedArticlesForSitemap(): Promise<ArticleRecord[]>
 }
 
 export async function getPublishedArticle(slug: string) {
-  if (isFirebaseAdminConfigured()) {
-    const snapshot = await adminDb().collection('articles').doc(slug).get()
-    if (snapshot.exists) {
+  if (isNextProductionBuild()) {
+    const legacy = legacyBlogPosts.find((post) => post.slug === slug)
+    return legacy
+      ? ({ ...legacy, id: String(legacy.id), status: 'published' } as ArticleRecord)
+      : null
+  }
+  try {
+    const state = await getPublicDocument<{ status: string }>(
+      'contentVisibility',
+      `article-${slug}`,
+    )
+    if (state && state.status !== 'published') return null
+    const remote = await getPublicDocument<ArticleRecord>('articles', slug)
+    if (remote) {
       const legacy = legacyBlogPosts.find((post) => post.slug === slug)
-      const data = snapshot.data() || {}
       const article = {
         ...(legacy || {}),
-        ...data,
-        id: snapshot.id,
-        slug: data.slug || snapshot.id,
-        status: data.status || 'published',
+        ...remote,
+        id: remote.id || slug,
+        slug: remote.slug || slug,
+        status: remote.status || 'published',
       } as ArticleRecord
       return article.status === 'published' ? article : null
     }
-    const articles = await getAdminArticles()
-    const article = findArticleBySlug(
-      articles.filter((item) => item.status === 'published'),
-      slug,
-    )
-    return article || null
-  } else {
-    try {
-      const state = await getPublicDocument<{ status: string }>(
-        'contentVisibility',
-        `article-${slug}`,
-      )
-      if (state && state.status !== 'published') return null
-      const remoteArticles = await getPublicDocuments<ArticleRecord>('articles', 'published')
-      const remote = findArticleBySlug(remoteArticles, slug) || null
-      if (remote) {
-        const legacy = legacyBlogPosts.find((post) => post.slug === slug)
-        const article = {
-          ...(legacy || {}),
-          ...remote,
-          id: remote.id || slug,
-          slug: remote.slug || slug,
-          status: remote.status || 'published',
-        } as ArticleRecord
-        return article.status === 'published' ? article : null
-      }
-    } catch (error) {
-      console.error('Public Firestore article read failed; using local source:', error)
-    }
+  } catch (error) {
+    console.error('Public Firestore article read failed; using local source:', error)
   }
 
   const legacy = legacyBlogPosts.find((post) => post.slug === slug)
@@ -277,31 +305,12 @@ export async function getPublishedArticle(slug: string) {
 }
 
 export async function getPublishedPages(): Promise<ContentPageRecord[]> {
-  if (isFirebaseAdminConfigured()) {
-    const snapshot = await adminDb()
-      .collection('pages')
-      .where('status', '==', 'published')
-      .get()
-    return snapshot.docs.map((document) => ({
-      ...toPlainRecord<ContentPageRecord>(document),
-      slug: String(document.get('slug') || document.id),
-    }))
-  }
-
+  if (isNextProductionBuild()) return []
   return getPublicDocuments<ContentPageRecord>('pages', 'published')
 }
 
 export async function getPublishedPage(slug: string) {
-  if (isFirebaseAdminConfigured()) {
-    const snapshot = await adminDb().collection('pages').doc(slug).get()
-    if (!snapshot.exists || snapshot.get('status') !== 'published') return null
-    return {
-      ...snapshot.data(),
-      id: snapshot.id,
-      slug: String(snapshot.get('slug') || snapshot.id),
-    } as ContentPageRecord
-  }
-
+  if (isNextProductionBuild()) return null
   try {
     const page = await getPublicDocument<ContentPageRecord>('pages', slug)
     return page?.status === 'published' ? page : null
@@ -320,7 +329,8 @@ export async function getAdminTestimonials(): Promise<TestimonialRecord[]> {
   }))
   if (!isFirebaseAdminConfigured()) return legacy
 
-  const snapshot = await adminDb().collection('testimonials').get()
+  const db = await getAdminDb()
+  const snapshot = await db.collection('testimonials').get()
   const legacyById = new Map(legacy.map((record) => [record.id, record]))
   const records: TestimonialRecord[] = snapshot.docs.map((doc) => {
     const record = toPlainRecord<TestimonialRecord>(doc)
@@ -351,9 +361,7 @@ export async function getAdminTestimonials(): Promise<TestimonialRecord[]> {
 
 export async function getApprovedTestimonials(): Promise<TestimonialRecord[]> {
   let testimonials: TestimonialRecord[]
-  if (isFirebaseAdminConfigured()) {
-    testimonials = await getAdminTestimonials()
-  } else if (!isPublicFirebaseConfigured()) {
+  if (!isPublicFirebaseConfigured()) {
     testimonials = legacyTestimonials.map((item) => ({
       ...item,
       id: String(item.id),
