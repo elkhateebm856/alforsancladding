@@ -348,38 +348,22 @@ export async function refreshBlogIndex(): Promise<ArticleRecord[]> {
 }
 
 export async function getPublishedArticle(slug: string) {
-  if (isNextProductionBuild()) {
-    const legacy = legacyBlogPosts.find((post) => post.slug === slug)
-    return legacy
-      ? ({ ...legacy, id: String(legacy.id), status: 'published' } as ArticleRecord)
-      : null
-  }
+  if (isNextProductionBuild()) return null
   try {
-    const state = await getPublicDocument<{ status: string }>(
-      'contentVisibility',
-      `article-${slug}`,
-    )
-    if (state && state.status !== 'published') return null
     const remote = await getPublicDocument<ArticleRecord>('articles', slug)
-    if (remote) {
-      const legacy = legacyBlogPosts.find((post) => post.slug === slug)
-      const article = {
-        ...(legacy || {}),
-        ...remote,
-        id: remote.id || slug,
-        slug: remote.slug || slug,
-        status: remote.status || 'published',
-      } as ArticleRecord
-      return article.status === 'published' ? article : null
+    if (!remote) return null
+    if (remote.status !== 'published') {
+      throw new Error(`Firestore article "${slug}" exists but is not published.`)
+    }
+    return {
+      ...remote,
+      id: remote.id || slug,
+      slug: remote.slug || slug,
     }
   } catch (error) {
-    console.error('Public Firestore article read failed; using local source:', error)
+    console.error(`Public Firestore article read failed for "${slug}":`, error)
+    throw error
   }
-
-  const legacy = legacyBlogPosts.find((post) => post.slug === slug)
-  return legacy
-    ? ({ ...legacy, id: String(legacy.id), status: 'published' } as ArticleRecord)
-    : null
 }
 
 export async function getPublishedPages(): Promise<ContentPageRecord[]> {
