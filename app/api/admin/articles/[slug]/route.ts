@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { revalidatePath } from 'next/cache'
+import { revalidateArticleViews } from '@/lib/article-cache'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
 import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
 import { getAdminDb, getAdminFieldValue } from '@/lib/firebase/admin-runtime'
@@ -92,14 +92,11 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     if (!saved.exists || saved.get('slug') !== slug) {
       throw new Error('Article update verification failed.')
     }
-    revalidatePath('/blog')
-    revalidatePath(`/blog/${slug}`)
-    revalidatePath('/sitemap.xml')
-    revalidatePath('/api/sitemap.xml')
+    await revalidateArticleViews(slug, request.nextUrl.origin)
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Admin article update failed:', error)
-    return NextResponse.json({ error: 'تعذر تحديث المقال في Firebase.' }, { status: 500 })
+    return NextResponse.json({ error: 'تعذر تحديث المقال أو تحديث عرضه.' }, { status: 500 })
   }
 }
 
@@ -131,14 +128,11 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       },
       { merge: true },
     )
-    revalidatePath('/blog')
-    revalidatePath(`/blog/${slug}`)
-    revalidatePath('/sitemap.xml')
-    revalidatePath('/api/sitemap.xml')
+    await revalidateArticleViews(slug, _request.nextUrl.origin)
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Admin article deletion failed:', error)
-    return NextResponse.json({ error: 'تعذر حذف المقال من العرض.' }, { status: 500 })
+    return NextResponse.json({ error: 'تعذر حذف المقال أو تحديث عرضه.' }, { status: 500 })
   }
 }
 
@@ -180,13 +174,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       },
       { merge: true },
     )
-    revalidatePath('/blog')
-    revalidatePath(`/blog/${slug}`)
-    revalidatePath('/sitemap.xml')
-    revalidatePath('/api/sitemap.xml')
+    await revalidateArticleViews(slug, request.nextUrl.origin)
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Admin article status update failed:', error)
-    return NextResponse.json({ error: 'تعذر تحديث حالة المقال.' }, { status: 500 })
+    return NextResponse.json({ error: 'تعذر تحديث حالة المقال أو تحديث عرضه.' }, { status: 500 })
   }
 }

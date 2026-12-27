@@ -189,19 +189,6 @@ async function loadPublishedArticles(): Promise<ArticleRecord[]> {
     return legacy
   }
 
-  try {
-    const index = await getPublicDocument<{ articles?: ArticleRecord[] }>('meta', 'blog-index')
-    if (index?.articles) {
-      const articles = index.articles
-        .filter((article) => article.status === 'published')
-        .sort((first, second) => String(second.date || '').localeCompare(String(first.date || '')))
-      publishedArticlesFallback = articles
-      return articles
-    }
-  } catch (error) {
-    console.error('Blog index read failed:', error)
-  }
-
   const remote = await getPublicDocuments<ArticleRecord>(
     'articles',
     'published',
@@ -285,22 +272,6 @@ export async function getPublishedArticlesForSitemap(): Promise<ArticleRecord[]>
 }
 
 export async function refreshBlogIndex(): Promise<ArticleRecord[]> {
-  const existingIndex = await getPublicDocument<{
-    articles?: ArticleRecord[]
-  }>('meta', 'blog-index', true)
-  if (existingIndex?.articles) {
-    const articles = existingIndex.articles
-      .filter((article) => article.status === 'published')
-      .sort((first, second) => String(second.date || '').localeCompare(String(first.date || '')))
-    await setPublicDocument('meta', 'blog-index', {
-      articles,
-      updatedAt: new Date().toISOString(),
-    })
-    publishedArticlesFallback = articles
-    sitemapArticlesFallback = articles
-    return articles
-  }
-
   const articles = await getPublicDocuments<ArticleRecord>(
     'articles',
     'published',
@@ -327,9 +298,7 @@ const getPublishedArticleForRender = cache(async (slug: string) => {
   try {
     const remote = await getPublicDocument<ArticleRecord>('articles', slug)
     if (!remote) return null
-    if (remote.status !== 'published') {
-      throw new Error(`Firestore article "${slug}" exists but is not published.`)
-    }
+    if (remote.status !== 'published') return null
     return {
       ...remote,
       id: remote.id || slug,

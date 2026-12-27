@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { revalidateArticleViews } from '@/lib/article-cache'
 import { getAdminSession } from '@/lib/firebase/admin-auth'
 import { isFirebaseAdminConfigured } from '@/lib/firebase/admin-config'
 import { getAdminDb, getAdminFieldValue } from '@/lib/firebase/admin-runtime'
@@ -125,11 +126,12 @@ export async function POST(request: NextRequest) {
     if (!saved.exists || saved.get('slug') !== slug) {
       throw new Error('Article write verification failed.')
     }
+    await revalidateArticleViews(slug, request.nextUrl.origin)
     return NextResponse.json({ article: { ...record, createdAt: null, updatedAt: null } }, { status: 201 })
   } catch (error) {
     console.error('Admin article creation failed:', error)
     return NextResponse.json(
-      { error: 'تعذر حفظ المقال في Firebase.' },
+      { error: 'تعذر حفظ المقال أو تحديث عرضه.' },
       { status: 500 },
     )
   }

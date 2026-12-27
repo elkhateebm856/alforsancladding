@@ -45,14 +45,8 @@ export const metadata: Metadata = {
 export default async function BlogPage() {
   const posts = await getPublishedArticles()
   const sortedBlogPosts = posts
-    .filter((post) => post.slug.trim() && post.title.trim() && post.image.trim())
     .map((post, index) => ({ post, index }))
     .sort((firstPost, secondPost) => {
-      const featuredPostSlug = 'experts-cladding-facades-egypt'
-
-      if (firstPost.post.slug === featuredPostSlug) return -1
-      if (secondPost.post.slug === featuredPostSlug) return 1
-
       const dateDifference =
         new Date(secondPost.post.date).getTime() -
         new Date(firstPost.post.date).getTime()

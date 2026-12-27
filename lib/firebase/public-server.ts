@@ -9,7 +9,9 @@ import {
   limit,
   query,
   setDoc,
+  startAfter,
   where,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 
 export function isPublicFirebaseConfigured() {
@@ -51,14 +53,31 @@ export async function getPublicDocuments<T>(
   const db = publicDb()
   if (!db) return [] as T[]
 
-  const snapshot = await getDocs(
-    query(
-      collection(db, collectionName),
-      where('status', '==', status),
-      limit(maxResults),
-    ),
-  )
-  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as T)
+  const batchSize = 100
+  const records: T[] = []
+  let cursor: QueryDocumentSnapshot | undefined
+
+  while (records.length < maxResults) {
+    const requestedSize = Math.min(batchSize, maxResults - records.length)
+    const snapshot = cursor
+      ? await getDocs(query(
+          collection(db, collectionName),
+          where('status', '==', status),
+          startAfter(cursor),
+          limit(requestedSize),
+        ))
+      : await getDocs(query(
+          collection(db, collectionName),
+          where('status', '==', status),
+          limit(requestedSize),
+        ))
+
+    records.push(...snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as T))
+    if (snapshot.docs.length < requestedSize) break
+    cursor = snapshot.docs[snapshot.docs.length - 1]
+  }
+
+  return records
 }
 
 export async function getPublicDocumentsAny<T>(collectionName: string) {
