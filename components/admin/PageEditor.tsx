@@ -148,6 +148,20 @@ export function PageEditor({ slug }: { slug?: string }) {
       }
       await batch.commit()
       setSaved(true)
+      try {
+        const response = await fetch('/api/revalidate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ slug: payload.slug, kind: 'page' }),
+        })
+        if (!response.ok) {
+          throw new Error(`Sitemap revalidation failed (${response.status})`)
+        }
+      } catch (revalidateError) {
+        console.error('Page sitemap revalidation failed:', revalidateError)
+        setError('تم حفظ الصفحة، لكن تعذر تحديث خريطة الموقع فورًا. ستُحدّث تلقائيًا لاحقًا.')
+      }
       if (!slug || payload.slug !== slug) {
         router.replace(`/admin/pages/${encodeURIComponent(payload.slug)}`)
       }

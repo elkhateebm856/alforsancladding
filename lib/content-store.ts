@@ -316,7 +316,11 @@ export async function getPublishedArticle(slug: string) {
 
 export async function getPublishedPages(): Promise<ContentPageRecord[]> {
   if (isNextProductionBuild()) return []
-  return getPublicDocuments<ContentPageRecord>('pages', 'published')
+  return getPublicDocuments<ContentPageRecord>(
+    'pages',
+    'published',
+    Number.MAX_SAFE_INTEGER,
+  )
 }
 
 export async function getPublishedPage(slug: string) {

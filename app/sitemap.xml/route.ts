@@ -1,5 +1,5 @@
 import { buildSitemapXml } from '@/lib/sitemap'
-import { getPublishedArticlesForSitemap } from '@/lib/content-store'
+import { getPublishedArticlesForSitemap, getPublishedPages } from '@/lib/content-store'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,8 +12,11 @@ function sitemapHeaders() {
 
 export async function GET() {
   try {
-    const articles = await getPublishedArticlesForSitemap()
-    return new Response(buildSitemapXml(articles, []), {
+    const [articles, pages] = await Promise.all([
+      getPublishedArticlesForSitemap(),
+      getPublishedPages(),
+    ])
+    return new Response(buildSitemapXml(articles, pages), {
       status: 200,
       headers: sitemapHeaders(),
     })
